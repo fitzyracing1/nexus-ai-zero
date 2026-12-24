@@ -120,6 +120,22 @@ cargo test --release
 | POST | `/scale` | `{"bots":N}` rebuild the swarm at a new size (refused if it would exceed safe RAM) |
 | POST | `/shutdown` | stop the server |
 
+## Online Coding Agent
+
+The [`online-coding-agent/`](online-coding-agent/README.md) directory adds a zero-dependency
+Python coding agent that runs on your own swarm. It reads live swarm state, signals a bot
+cluster (for example `coder-0`) with stage messages, asks an LLM (xAI or OpenAI) to write
+code and tests, runs the tests, and repairs failures. It works on `100k`, `1m`, `10m` or
+`auto-max` swarms.
+
+```sh
+./target/release/max-bots serve --bots 100k --port 8787
+export XAI_API_KEY=...
+python3 online-coding-agent/agent.py "<coding task>" --cluster coder-0
+```
+
+See [online-coding-agent/README.md](online-coding-agent/README.md) for details.
+
 ## License
 
 MIT

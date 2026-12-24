@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "swarm_url": "http://127.0.0.1:8787",
+  "note": "Starter cluster registry for the Online Coding Agent. coder-0 covers bots 0..99999 (100,000 bots), so it works out of the box on a 100k swarm. On larger swarms (1m, 10m, auto-max) you can expand it, e.g. set size to 1000000 and end_id to 999999 for a 1M-bot coder-0, and add more clusters on non-overlapping ID ranges. If a cluster extends past the last live bot, agent.py clamps it to the swarm size.",
+  "clusters": {
+    "coder-0": {
+      "start_id": 0,
+      "end_id": 99999,
+      "size": 100000,
+      "topic": 1,
+      "mode": "direct-only",
+      "purpose": "swarm coding agent"
+    }
+  }
+}
