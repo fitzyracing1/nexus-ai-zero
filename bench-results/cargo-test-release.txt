@@ -1,0 +1,52 @@
+    Finished `release` profile [optimized] target(s) in 0.01s
+     Running unittests src/lib.rs (target/release/build/max-bots/551ccb66130a8eda/out/max_bots-551ccb66130a8eda)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/build/max-bots/efc9fc18e8897cd7/out/max_bots-efc9fc18e8897cd7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli_http.rs (target/release/build/max-bots/00bc30c241848e41/out/cli_http-00bc30c241848e41)
+
+running 6 tests
+test cli_run_reports_stats ... ok
+test cli_bench_small ... ok
+test cli_run_seconds_and_errors ... ok
+test http_api_endpoints ... ok
+test library_pause_resume_cycles_exit_cleanly ... ok
+test cli_run_seconds_always_exits_cleanly ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.12s
+
+     Running tests/swarm.rs (target/release/build/max-bots/71e3340e9b98e9fb/out/swarm-71e3340e9b98e9fb)
+
+running 15 tests
+test injected_task_is_executed_and_result_reported ... ok
+test multiple_messages_queue_in_fifo_inbox ... ok
+test rejects_invalid_sizes ... ok
+test bots_are_isolated_from_each_other ... ok
+test neighbour_gossip_on_ring_reaches_neighbours ... ok
+test role_group_broadcast_reaches_exactly_that_role ... ok
+test spawn_creates_addressable_bots_with_roles ... ok
+test topic_broadcast_reaches_exactly_the_topic_subscribers ... ok
+test direct_message_between_specific_ids_is_delivered_and_processed ... ok
+test state_persists_and_evolves_across_ticks ... ok
+test autonomous_gossip_and_tasks_flow_between_bots ... ok
+test conservation_delivered_equals_processed_plus_pending ... ok
+test scale_smoke_one_million_plus_live_bots ... ok
+test concurrent_external_injections_while_running_are_safe ... ok
+test deterministic_across_thread_counts_and_repeatable ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+   Doc-tests max_bots
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

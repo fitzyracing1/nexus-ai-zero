@@ -1,0 +1,15 @@
+# max-bots benchmark
+mem_available_start_bytes: 10588278784
+ticks_per_size: 30
+bots=100000 threads=8 spawn_s=0.001 rss_bytes=7913472 peak_rss_bytes=7913472 baseline_rss_bytes=2154496 bytes_per_bot_rss=57.590 ticks=30 elapsed_s=0.029 bot_ticks_per_s=102781307 sent=1287071 delivered=1287071 processed=1243746 dropped=0 delivered_per_s=44095613 pool_bytes=2707456
+bots=1000000 threads=8 spawn_s=0.003 rss_bytes=51896320 peak_rss_bytes=51896320 baseline_rss_bytes=4521984 bytes_per_bot_rss=47.374 ticks=30 elapsed_s=0.265 bot_ticks_per_s=113109720 sent=12865702 delivered=12865702 processed=12433070 dropped=0 delivered_per_s=48507865 pool_bytes=30408704
+bots=10000000 threads=8 spawn_s=0.024 rss_bytes=484687872 peak_rss_bytes=484687872 baseline_rss_bytes=12247040 bytes_per_bot_rss=47.244 ticks=30 elapsed_s=2.980 bot_ticks_per_s=100659197 sent=128722488 delivered=128722488 processed=124395389 dropped=0 delivered_per_s=43190341 pool_bytes=314048512
+# max attempt: bots=127516350 budget_bytes=6928052019 mem_available=10658541568
+bots=127516350 threads=8 spawn_s=0.339 rss_bytes=6154039296 peak_rss_bytes=6154039296 baseline_rss_bytes=52781056 bytes_per_bot_rss=47.847 ticks=30 elapsed_s=77.766 bot_ticks_per_s=49192154 sent=1641225080 delivered=1641225080 processed=1586070481 dropped=0 delivered_per_s=21104587 pool_bytes=3720347648
+
+| bots | threads | spawn s | RSS MiB | peak RSS MiB | bytes/bot (RSS delta) | structural bytes/bot | ticks | ticks/s (swarm) | bot ticks/s | delivered msgs | delivered msgs/s | processed | dropped |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 100000 | 8 | 0.001 | 7.5 | 7.5 | 57.59 | 26.00 | 30 | 1027.81 | 1.028e8 | 1287071 | 4.410e7 | 1243746 | 0 |
+| 1000000 | 8 | 0.003 | 49.5 | 49.5 | 47.37 | 26.00 | 30 | 113.11 | 1.131e8 | 12865702 | 4.851e7 | 12433070 | 0 |
+| 10000000 | 8 | 0.024 | 462.2 | 462.2 | 47.24 | 26.00 | 30 | 10.07 | 1.007e8 | 128722488 | 4.319e7 | 124395389 | 0 |
+| 127516350 | 8 | 0.339 | 5868.9 | 5868.9 | 47.85 | 26.00 | 30 | 0.39 | 4.919e7 | 1641225080 | 2.110e7 | 1586070481 | 0 |
