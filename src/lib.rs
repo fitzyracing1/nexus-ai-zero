@@ -988,7 +988,7 @@ impl BotView {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn proc_status_kb(field: &str) -> u64 {
     if let Ok(s) = std::fs::read_to_string("/proc/self/status") {
         for line in s.lines() {
@@ -1068,12 +1068,189 @@ mod win_mem {
     }
 }
 
+/// macOS memory reporting through libSystem / Mach (zero dependencies).
+#[cfg(target_os = "macos")]
+mod mac_mem {
+    use std::ffi::c_void;
+
+    type KernReturn = i32;
+    type MachPort = u32;
+    type MsgNumber = u32;
+
+    const KERN_SUCCESS: KernReturn = 0;
+    const MACH_TASK_BASIC_INFO: u32 = 20;
+    const HOST_VM_INFO64: i32 = 4;
+
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct TimeValue {
+        seconds: i32,
+        microseconds: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct MachTaskBasicInfo {
+        virtual_size: u64,
+        resident_size: u64,
+        resident_size_max: u64,
+        user_time: TimeValue,
+        system_time: TimeValue,
+        policy: i32,
+        suspend_count: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct Timeval {
+        tv_sec: i64,
+        tv_usec: i32,
+        _pad: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct Rusage {
+        ru_utime: Timeval,
+        ru_stime: Timeval,
+        ru_maxrss: i64,
+        ru_ixrss: i64,
+        ru_idrss: i64,
+        ru_isrss: i64,
+        ru_minflt: i64,
+        ru_majflt: i64,
+        ru_nswap: i64,
+        ru_inblock: i64,
+        ru_oublock: i64,
+        ru_msgsnd: i64,
+        ru_msgrcv: i64,
+        ru_nsignals: i64,
+        ru_nvcsw: i64,
+        ru_nivcsw: i64,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct VmStatistics64 {
+        free_count: u32,
+        active_count: u32,
+        inactive_count: u32,
+        wire_count: u32,
+        zero_fill_count: u64,
+        reactivations: u64,
+        pageins: u64,
+        pageouts: u64,
+        faults: u64,
+        cow_faults: u64,
+        lookups: u64,
+        hits: u64,
+        purges: u64,
+        purgeable_count: u32,
+        speculative_count: u32,
+        decompressions: u64,
+        compressions: u64,
+        swapins: u64,
+        swapouts: u64,
+        compressor_page_count: u32,
+        throttled_count: u32,
+        external_page_count: u32,
+        internal_page_count: u32,
+        total_uncompressed_pages_in_compressor: u64,
+    }
+
+    extern "C" {
+        static mach_task_self_: MachPort;
+        fn task_info(
+            target_task: MachPort,
+            flavor: u32,
+            task_info_out: *mut c_void,
+            task_info_out_cnt: *mut MsgNumber,
+        ) -> KernReturn;
+        fn mach_host_self() -> MachPort;
+        fn host_statistics64(
+            host: MachPort,
+            flavor: i32,
+            host_info_out: *mut c_void,
+            host_info_out_cnt: *mut MsgNumber,
+        ) -> KernReturn;
+        fn host_page_size(host: MachPort, out_page_size: *mut usize) -> KernReturn;
+        fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+    }
+
+    fn count_of<T>() -> MsgNumber {
+        (std::mem::size_of::<T>() / std::mem::size_of::<u32>()) as MsgNumber
+    }
+
+    fn task_basic_info() -> Option<MachTaskBasicInfo> {
+        let mut info = MachTaskBasicInfo::default();
+        let mut count = count_of::<MachTaskBasicInfo>();
+        let kr = unsafe {
+            task_info(
+                mach_task_self_,
+                MACH_TASK_BASIC_INFO,
+                &mut info as *mut _ as *mut c_void,
+                &mut count,
+            )
+        };
+        if kr == KERN_SUCCESS {
+            Some(info)
+        } else {
+            None
+        }
+    }
+
+    /// Current resident set size in bytes (VmRSS equivalent).
+    pub fn rss() -> u64 {
+        task_basic_info().map(|i| i.resident_size).unwrap_or(0)
+    }
+
+    /// Peak resident set size in bytes (VmHWM equivalent).
+    /// `ru_maxrss` is already in bytes on macOS; also consider the Mach peak.
+    pub fn peak_rss() -> u64 {
+        let mut ru = Rusage::default();
+        let maxrss = if unsafe { getrusage(0, &mut ru) } == 0 && ru.ru_maxrss > 0 {
+            ru.ru_maxrss as u64
+        } else {
+            0
+        };
+        let (cur, mach_peak) = task_basic_info()
+            .map(|i| (i.resident_size, i.resident_size_max))
+            .unwrap_or((0, 0));
+        cur.max(maxrss).max(mach_peak)
+    }
+
+    /// Memory the OS can hand out without swapping: free + inactive + speculative pages.
+    pub fn avail() -> u64 {
+        let host = unsafe { mach_host_self() };
+        let mut vm = VmStatistics64::default();
+        let mut count = count_of::<VmStatistics64>();
+        let kr = unsafe {
+            host_statistics64(host, HOST_VM_INFO64, &mut vm as *mut _ as *mut c_void, &mut count)
+        };
+        if kr != KERN_SUCCESS {
+            return 0;
+        }
+        let mut page: usize = 0;
+        let page_size = if unsafe { host_page_size(host, &mut page) } == KERN_SUCCESS && page > 0 {
+            page as u64
+        } else {
+            16384 // Apple Silicon default page size
+        };
+        let pages = vm.free_count as u64 + vm.inactive_count as u64 + vm.speculative_count as u64;
+        pages * page_size
+    }
+}
+
 pub fn rss_bytes() -> u64 {
     #[cfg(target_os = "windows")]
     {
         win_mem::process_memory().0
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        mac_mem::rss()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         proc_status_kb("VmRSS:") * 1024
     }
@@ -1083,7 +1260,11 @@ pub fn hwm_bytes() -> u64 {
     {
         win_mem::process_memory().1
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        mac_mem::peak_rss()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         proc_status_kb("VmHWM:") * 1024
     }
@@ -1093,7 +1274,11 @@ pub fn mem_available_bytes() -> u64 {
     {
         win_mem::avail_phys()
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        mac_mem::avail()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         if let Ok(s) = std::fs::read_to_string("/proc/meminfo") {
             for line in s.lines() {
