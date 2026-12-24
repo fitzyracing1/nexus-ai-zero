@@ -353,6 +353,9 @@ impl Shard {
     fn enqueue(&mut self, l: usize, from: u32, payload: u32, kind: u8, topic: u8) {
         let pending = (self.counters[l] >> 8) as u32;
         if pending >= INBOX_CAP {
+            // The message reached its destination but the inbox is full: count it as
+            // delivered and dropped so delivered == processed + pending + dropped holds.
+            self.delivered += 1;
             self.dropped += 1;
             return;
         }
@@ -426,7 +429,9 @@ impl Shard {
     #[inline(always)]
     fn bump_out(&mut self, l: usize) {
         let c = self.counters[l];
-        let out = (c & 0xFF).saturating_add(1);
+        // Saturate at u8::MAX: saturating_add on the u16 would reach 256 and carry
+        // into the high byte, inflating this bot's pending_inbox count by 1.
+        let out = ((c & 0x00FF) as u8).saturating_add(1) as u16;
         self.counters[l] = (c & 0xFF00) | out;
     }
 
@@ -983,6 +988,7 @@ impl BotView {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn proc_status_kb(field: &str) -> u64 {
     if let Ok(s) = std::fs::read_to_string("/proc/self/status") {
         for line in s.lines() {
@@ -993,27 +999,117 @@ fn proc_status_kb(field: &str) -> u64 {
     }
     0
 }
-pub fn rss_bytes() -> u64 {
-    proc_status_kb("VmRSS:") * 1024
-}
-pub fn hwm_bytes() -> u64 {
-    proc_status_kb("VmHWM:") * 1024
-}
-pub fn mem_available_bytes() -> u64 {
-    if let Ok(s) = std::fs::read_to_string("/proc/meminfo") {
-        for line in s.lines() {
-            if let Some(rest) = line.strip_prefix("MemAvailable:") {
-                return rest
-                    .trim()
-                    .trim_end_matches("kB")
-                    .trim()
-                    .parse::<u64>()
-                    .unwrap_or(0)
-                    * 1024;
-            }
+
+/// Windows memory reporting through kernel32 (zero dependencies).
+#[cfg(target_os = "windows")]
+mod win_mem {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct ProcessMemoryCounters {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn K32GetProcessMemoryInfo(
+            process: *mut c_void,
+            counters: *mut ProcessMemoryCounters,
+            cb: u32,
+        ) -> i32;
+        fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+    }
+
+    /// (working set, peak working set) in bytes, the Windows equivalent of VmRSS / VmHWM.
+    pub fn process_memory() -> (u64, u64) {
+        let mut c = ProcessMemoryCounters::default();
+        c.cb = std::mem::size_of::<ProcessMemoryCounters>() as u32;
+        let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
+        if ok == 0 {
+            (0, 0)
+        } else {
+            (c.working_set_size as u64, c.peak_working_set_size as u64)
         }
     }
-    0
+
+    pub fn avail_phys() -> u64 {
+        let mut m = MemoryStatusEx::default();
+        m.length = std::mem::size_of::<MemoryStatusEx>() as u32;
+        if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 {
+            0
+        } else {
+            m.avail_phys
+        }
+    }
+}
+
+pub fn rss_bytes() -> u64 {
+    #[cfg(target_os = "windows")]
+    {
+        win_mem::process_memory().0
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        proc_status_kb("VmRSS:") * 1024
+    }
+}
+pub fn hwm_bytes() -> u64 {
+    #[cfg(target_os = "windows")]
+    {
+        win_mem::process_memory().1
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        proc_status_kb("VmHWM:") * 1024
+    }
+}
+pub fn mem_available_bytes() -> u64 {
+    #[cfg(target_os = "windows")]
+    {
+        win_mem::avail_phys()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(s) = std::fs::read_to_string("/proc/meminfo") {
+            for line in s.lines() {
+                if let Some(rest) = line.strip_prefix("MemAvailable:") {
+                    return rest
+                        .trim()
+                        .trim_end_matches("kB")
+                        .trim()
+                        .parse::<u64>()
+                        .unwrap_or(0)
+                        * 1024;
+                }
+            }
+        }
+        0
+    }
 }
 
 fn pin_to_cpu(i: usize) {

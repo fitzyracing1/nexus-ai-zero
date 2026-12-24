@@ -311,3 +311,27 @@ fn rejects_invalid_sizes() {
     assert!(Swarm::spawn(cfg(0, 1)).is_err());
     assert!(Swarm::spawn(cfg(u32::MAX as u64 + 1, 1)).is_err());
 }
+
+#[test]
+fn outbox_count_saturates_without_corrupting_pending_inbox() {
+    // 400 ticks makes busy bots send 256+ messages, so outbox_count (low byte of
+    // the packed counters) must saturate at 255 instead of carrying into the
+    // pending_inbox count (high byte).
+    let n = 5_000u64;
+    let mut sw = Swarm::spawn(cfg(n, 4)).unwrap();
+    sw.run_ticks(400);
+    let st = sw.stats();
+    let mut walked = 0u64;
+    let mut saturated = 0u64;
+    for id in 0..n {
+        let v = sw.inspect(id).unwrap();
+        walked += v.inbox_pending as u64;
+        assert!(v.outbox_count <= 255);
+        if v.outbox_count == 255 {
+            saturated += 1;
+        }
+    }
+    assert!(saturated > 0, "expected some bots to saturate outbox_count at 255");
+    assert_eq!(st.pending_inbox, walked, "pending_inbox counter drifted from real inboxes");
+    assert_eq!(st.delivered, st.processed + st.pending_inbox + st.dropped);
+}
